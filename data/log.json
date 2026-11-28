@@ -1,1 +1,58 @@
-[]
+[
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone A · T1 · GIANNI G. vs FARACI R.",
+    "prima": "—",
+    "dopo": "1-4"
+  },
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone A · T1 · MONCADA V. vs TROIA S.",
+    "prima": "—",
+    "dopo": "4-2"
+  },
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone A · T2 · GIANNI G. vs TROIA S.",
+    "prima": "—",
+    "dopo": "1-4"
+  },
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone A · T2 · MONCADA V. vs FARACI R.",
+    "prima": "—",
+    "dopo": "4-2"
+  },
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone A · T3 · GIANNI G. vs MONCADA V.",
+    "prima": "—",
+    "dopo": "5-4"
+  },
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone A · T3 · TROIA S. vs FARACI R.",
+    "prima": "—",
+    "dopo": "2-4"
+  },
+  {
+    "ts": "2026-11-28T16:03:34.775Z",
+    "utente": "Ortigia",
+    "tipo": "risultato",
+    "rif": "Girone B · T1 · CRUCITTI A. vs MANFRE M.",
+    "prima": "—",
+    "dopo": "2-4"
+  }
+]

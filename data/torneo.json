@@ -1,7 +1,7 @@
 {
   "meta": {
-    "revision": 1,
-    "updatedAt": "2026-11-28T16:03:34.775Z",
+    "revision": 2,
+    "updatedAt": "2026-11-28T16:08:04.286Z",
     "updatedBy": "Ortigia"
   },
   "format": "1d3c",
@@ -87,8 +87,8 @@
           "turn": "T1",
           "p1": 1,
           "p2": 2,
-          "s1": "",
-          "s2": ""
+          "s1": "4",
+          "s2": "3"
         },
         {
           "id": "B3",

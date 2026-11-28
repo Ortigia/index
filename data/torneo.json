@@ -1,7 +1,7 @@
 {
   "meta": {
-    "revision": 4,
-    "updatedAt": "2026-11-28T17:50:40.397Z",
+    "revision": 5,
+    "updatedAt": "2026-11-28T18:16:23.756Z",
     "updatedBy": "Ortigia"
   },
   "config": {
@@ -14,10 +14,10 @@
     "A": {
       "name": "Girone A",
       "players": [
-        "MELANI H.",
-        "AZZARO C.",
-        "PAVINA M.",
-        "MAUCERIBOCCADIFUOCO A."
+        "CAPPUCCIO A.",
+        "BONGIORNO P.",
+        "MAUCERIBOCCADIFUOCO A.",
+        "AZZARO C."
       ],
       "matches": [
         {
@@ -73,10 +73,10 @@
     "B": {
       "name": "Girone B",
       "players": [
-        "CAMPISI A.",
-        "CASTROGIOVANNI R.",
+        "ROTONDO D.",
+        "LOMBARDO M.",
         "OCCHIPINTI C.",
-        "BELLARDITA A."
+        "DE GEORGI M."
       ],
       "matches": [
         {
@@ -132,10 +132,10 @@
     "C": {
       "name": "Girone C",
       "players": [
-        "SIRCHIA L.",
-        "BONGIORNO P.",
+        "FERRINI S.",
         "GENOVESE F.",
-        "ZAPPALA' S."
+        "BETTO A.",
+        "GRASSO P."
       ],
       "matches": [
         {
@@ -191,10 +191,10 @@
     "D": {
       "name": "Girone D",
       "players": [
-        "CAPPUCCIO A.",
-        "FERRINI S.",
-        "BETTO A.",
-        "ROTONDO D."
+        "SIRCHIA L.",
+        "ZAPPALA' S.",
+        "APARO F.",
+        "CAMPISI A."
       ],
       "matches": [
         {
@@ -250,10 +250,10 @@
     "E": {
       "name": "Girone E",
       "players": [
-        "APARO F.",
-        "GRASSO P.",
-        "LOMBARDO M.",
-        "DE GEORGI M."
+        "CASTROGIOVANNI R.",
+        "PAVINA M.",
+        "BELLARDITA A.",
+        "MELANI H."
       ],
       "matches": [
         {

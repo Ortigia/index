@@ -142,18 +142,24 @@ function snapshot() {
 
 async function adminLoad() {
   const txt = await readFile(CONFIG.dataPath, CONFIG.branch);
-  let data, fresh = false;
+  let data = null, note = '';
   if (txt) {
-    data = JSON.parse(txt);
+    try { data = JSON.parse(txt); } catch (e) { data = null; }
+    if (data && !isCurrentFormat(data)) { note = 'Aggiornamento database al nuovo formato (numero giocatori variabile)'; }
   } else {
+    note = 'Inizializzazione database (data/torneo.json)';
+  }
+  const prevMeta = data && data.meta ? data.meta : null;
+  if (!data || !isCurrentFormat(data)) {
     data = clone(defaultState);
-    fresh = true;
+    if (prevMeta) data.meta = prevMeta;
+    if (!note) note = 'Ripristino database (file non valido)';
   }
   pendingActions.length = 0;
   startApp(data);
   baseRevision = (state.meta && state.meta.revision) || 0;
   baseSnapshot = snapshot();
-  if (fresh) logAction('Inizializzazione database (data/torneo.json)');
+  if (note) logAction(note);
   updateDirty();
 }
 
@@ -176,23 +182,32 @@ function scoreText(m) {
   return (m.s1 === '' ? '–' : m.s1) + '-' + (m.s2 === '' ? '–' : m.s2);
 }
 
+// Dopo "Nuovo torneo" / "Importa": le modifiche successive si confrontano con la nuova struttura
+function rebaseSnapshot() {
+  baseSnapshot = snapshot();
+}
+
 function collectChanges() {
-  if (!state) return [];
+  if (!state || !baseSnapshot) return [];
   const out = [];
   const before = JSON.parse(baseSnapshot);
   const after = JSON.parse(snapshot());
 
   pendingActions.forEach(a => out.push({ tipo: 'azione', rif: a, prima: '', dopo: '' }));
 
-  if (before.format !== after.format) {
-    out.push({ tipo: 'formato', rif: 'Formato orari', prima: FORMAT_LABELS[before.format] || '', dopo: FORMAT_LABELS[after.format] || '' });
+  if (JSON.stringify(before.config) !== JSON.stringify(after.config)) {
+    out.push({
+      tipo: 'formato', rif: 'Calendario partite',
+      prima: before.config ? cfgText(before.config) : '', dopo: cfgText(after.config)
+    });
   }
 
-  GROUP_KEYS.forEach(k => {
-    const b = before.groups[k], a = after.groups[k];
+  Object.keys(after.groups).forEach(k => {
+    const a = after.groups[k], b = before.groups[k];
+    if (!b) return;
     a.players.forEach((name, i) => {
       if (b.players[i] !== name) {
-        out.push({ tipo: 'nome', rif: `Girone ${k} · posizione ${i + 1}`, prima: b.players[i] || '', dopo: name });
+        out.push({ tipo: 'nome', rif: 'Girone ' + k + ' · posizione ' + (i + 1), prima: b.players[i] || '', dopo: name });
       }
     });
     a.matches.forEach((m, i) => {
@@ -200,7 +215,7 @@ function collectChanges() {
       if (scoreText(bm) !== scoreText(m)) {
         out.push({
           tipo: 'risultato',
-          rif: `Girone ${k} · ${m.turn} · ${a.players[m.p1]} vs ${a.players[m.p2]}`,
+          rif: 'Girone ' + k + ' · ' + m.turn + ' · ' + a.players[m.p1] + ' vs ' + a.players[m.p2],
           prima: scoreText(bm),
           dopo: scoreText(m)
         });
@@ -208,13 +223,19 @@ function collectChanges() {
     });
   });
 
-  Object.keys(after.ko).forEach(rk => {
-    after.ko[rk].forEach((m, i) => {
-      const bm = before.ko[rk] && before.ko[rk][i];
-      if (scoreText(bm) !== scoreText(m)) {
-        out.push({ tipo: 'risultato', rif: `${m.label}: ${m.t1} vs ${m.t2}`, prima: scoreText(bm), dopo: scoreText(m) });
-      }
-    });
+  const koMatches = ko => {
+    const list = [];
+    ko.rounds.forEach(r => r.matches.forEach(m => { if (!m.bye) list.push(m); }));
+    if (ko.third) list.push(ko.third);
+    return list;
+  };
+  const bMap = {};
+  if (before.ko && before.ko.rounds) koMatches(before.ko).forEach(m => { bMap[m.id] = m; });
+  koMatches(after.ko).forEach(m => {
+    const bm = bMap[m.id];
+    if (bm && scoreText(bm) !== scoreText(m)) {
+      out.push({ tipo: 'risultato', rif: (m.label || m.short) + ': ' + m.t1 + ' vs ' + m.t2, prima: scoreText(bm), dopo: scoreText(m) });
+    }
   });
 
   return out;
@@ -350,6 +371,121 @@ function drawLog() {
     (rows.length > shown.length
       ? '<p class="loading">Mostrate le ultime ' + shown.length + ' di ' + rows.length + ' voci. Usa il filtro per restringere.</p>'
       : '');
+}
+
+/* ---------------------------------------------------------------------
+   Nuovo torneo: elenco giocatori (testo o Excel) + calendario
+   --------------------------------------------------------------------- */
+function parseNames() {
+  const raw = document.getElementById('setupNames').value.split(/\r?\n/);
+  return raw.map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+function validateNames(names) {
+  if (names.length < MIN_PLAYERS) return 'Servono almeno ' + MIN_PLAYERS + ' giocatori (inseriti: ' + names.length + ').';
+  if (names.length > MAX_PLAYERS) return 'Massimo ' + MAX_PLAYERS + ' giocatori (inseriti: ' + names.length + ').';
+  const seen = {};
+  const dup = [];
+  names.forEach(n => {
+    const key = n.toLowerCase();
+    if (seen[key] && dup.indexOf(n) < 0) dup.push(n);
+    seen[key] = true;
+  });
+  if (dup.length) return 'Nomi duplicati: ' + dup.join(', ') + '. Rendi ogni nome unico (per esempio aggiungendo l\'iniziale).';
+  return '';
+}
+
+function readSetupConfig() {
+  const campi = parseInt(document.getElementById('setupCampi').value, 10);
+  const slotMin = parseInt(document.getElementById('setupSlot').value, 10);
+  const start = document.getElementById('setupStart').value;
+  const giorni = parseInt(document.getElementById('setupGiorni').value, 10);
+  if (!(campi >= 1 && campi <= 12)) return null;
+  if (!(slotMin >= 5 && slotMin <= 180)) return null;
+  if (!/^\d{2}:\d{2}$/.test(start)) return null;
+  if (!(giorni >= 1 && giorni <= 3)) return null;
+  return { campi, slotMin, start, giorni };
+}
+
+function updateSetupPreview() {
+  const box = document.getElementById('setupPreview');
+  if (!box) return;
+  const names = parseNames();
+  const err = names.length ? validateNames(names) : 'Inserisci l\'elenco dei giocatori o carica un file Excel.';
+  if (err) { box.className = 'setup-preview err'; box.textContent = err; return; }
+  if (!readSetupConfig()) { box.className = 'setup-preview err'; box.textContent = 'Controlla i valori del calendario (campi 1-12, slot 5-180 min, orario di inizio).'; return; }
+  const d = describeStructure(names.length);
+  const slots = Math.ceil(d.groupMatches / Math.max(1, parseInt(document.getElementById('setupCampi').value, 10)));
+  box.className = 'setup-preview';
+  box.innerHTML = '<strong>' + names.length + ' giocatori</strong> → ' + d.G + ' gironi (' + esc(d.text) + '), ' + d.groupMatches + ' partite di girone (circa ' + slots + ' slot).<br>' +
+    'Tabellone a eliminazione da ' + d.B + (d.byes ? ' con ' + d.byes + ' bye: ' + d.played + ' partite nel turno preliminare.' : ', senza bye.') +
+    '<br>' + (document.getElementById('setupSeeded').checked ? 'Distribuzione nei gironi secondo l\'ordine dell\'elenco (teste di serie).' : 'Distribuzione nei gironi per sorteggio casuale.');
+}
+
+function loadExcelNames(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (typeof XLSX === 'undefined') {
+    showToast('Libreria Excel non disponibile (serve connessione internet). Incolla i nomi nella casella.', true);
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb = XLSX.read(e.target.result, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      const names = extractNames(rows);
+      if (!names.length) throw new Error('Nessun nome trovato nel file.');
+      document.getElementById('setupNames').value = names.join('\n');
+      updateSetupPreview();
+      showToast('Caricati ' + names.length + ' nomi dal file.');
+    } catch (err) {
+      showToast('Lettura del file non riuscita: ' + err.message, true);
+    }
+    event.target.value = '';
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+// Individua i nomi: colonne "Cognome" + "Nome" oppure la colonna con più testo
+function extractNames(rows) {
+  const cell = v => String(v === null || v === undefined ? '' : v).trim();
+  const head = (rows[0] || []).map(cell);
+  const hc = head.findIndex(h => /^cognome$/i.test(h));
+  const hn = head.findIndex(h => /^nome$/i.test(h));
+  if (hc >= 0 && hn >= 0 && hc !== hn) {
+    return rows.slice(1).map(r => (cell(r[hc]) + ' ' + cell(r[hn])).trim()).filter(Boolean);
+  }
+  const width = Math.max.apply(null, rows.map(r => r.length).concat([1]));
+  let best = 0, bestCount = -1;
+  for (let c = 0; c < width; c++) {
+    const count = rows.filter(r => { const v = cell(r[c]); return v && isNaN(Number(v)); }).length;
+    if (count > bestCount) { best = c; bestCount = count; }
+  }
+  let names = rows.map(r => cell(r[best])).filter(Boolean);
+  if (names.length && /^(nome|nomi|giocatore|giocatori|cognome e nome|cognome nome|nominativo|nominativi|partecipanti?|name|names|players?)$/i.test(names[0])) names = names.slice(1);
+  return names;
+}
+
+function createTournament() {
+  const names = parseNames();
+  const err = validateNames(names);
+  if (err) { alert(err); return; }
+  const cfg = readSetupConfig();
+  if (!cfg) { alert('Controlla i valori del calendario.'); return; }
+  const d = describeStructure(names.length);
+  if (!confirm('Creare un nuovo torneo con ' + names.length + ' giocatori (' + d.G + ' gironi, tabellone da ' + d.B + ')?\nGironi, risultati e tabellone attuali verranno sostituiti (dopo il Salva).')) return;
+  const meta = state.meta;
+  state = makeTournament(names, cfg, document.getElementById('setupSeeded').checked);
+  state.meta = meta;
+  logAction('Nuovo torneo: ' + names.length + ' giocatori, ' + d.G + ' gironi, tabellone da ' + d.B + (d.byes ? ' (' + d.byes + ' bye)' : ''));
+  rebaseSnapshot();
+  renderAll();
+  touch();
+  gotoTab('groups');
+  showToast('Nuovo torneo creato. Premi Salva per pubblicarlo.');
 }
 
 /* ---------------------------------------------------------------------

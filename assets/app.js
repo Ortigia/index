@@ -1,8 +1,12 @@
 /* =====================================================================
-   Torneo Tennis Singolo - logica condivisa
+   Torneo Tennis Singolo - logica condivisa (v2: numero di giocatori variabile)
    - index.html  (window.APP_MODE = 'public') : sola lettura
    - admin.html  (window.APP_MODE = 'admin')  : modifica + salvataggio su GitHub
    I dati sono in data/torneo.json (database JSON nel repository).
+   Regole:
+   - Gironi all'italiana da 3-4 giocatori (5 solo se i giocatori sono 5), set al meglio dei 4 game
+   - Tutti i giocatori entrano nel tabellone a eliminazione diretta (bye alle prime teste di serie)
+   - Tabellone: set al meglio dei 6 game, tie break sul 6 pari
    ===================================================================== */
 
 const CONFIG = {
@@ -15,15 +19,21 @@ const CONFIG = {
 };
 
 const IS_ADMIN = window.APP_MODE === 'admin';
-const GROUP_KEYS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const MIN_PLAYERS = 4;
+const MAX_PLAYERS = 104;
 
-const FORMAT_LABELS = {
-  '1d3c': "1 Giorno · 3 Campi (slot 25')",
-  '1d4c': "1 Giorno · 4 Campi (slot 25')",
-  '2d2c': "2 Giorni · 2 Campi (slot 30' · Sab/Dom)"
+const ROUND_NAMES = {
+  2: 'Finale', 4: 'Semifinali', 8: 'Quarti di finale', 16: 'Ottavi di finale',
+  32: 'Sedicesimi di finale', 64: 'Trentaduesimi di finale', 128: 'Sessantaquattresimi di finale'
+};
+const ROUND_SHORT = {
+  2: 'Finale', 4: 'Semifinale', 8: 'Quarto', 16: 'Ottavo',
+  32: 'Sedicesimo', 64: 'Trentaduesimo', 128: 'Sessantaquattresimo'
 };
 
-const ALL_26_PLAYERS = [
+const DEFAULT_CONFIG = { campi: 3, slotMin: 25, start: '09:00', giorni: 1 };
+
+const DEFAULT_NAMES = [
   "BOVI C.", "CORTESE S.", "CULLEMI S.", "MANFRE M.", "CORSO A.",
   "LIZZIO G.", "MONCADA V.", "ACCARDO A.", "ARMENIA G.", "ATANASIO F.",
   "CRUCITTI A.", "DI GREGORIO G.", "DI PAOLA D.", "FARACI R.", "RIDOLFO F.",
@@ -31,78 +41,6 @@ const ALL_26_PLAYERS = [
   "MANIA G.", "MUSCO O.", "PILADE R.", "BELLUOMO L.", "SPATOLA A.",
   "GIANSIRACUSA D."
 ];
-
-function makeMatches4(prefix) {
-  return [
-    { id: prefix + '1', turn: 'T1', p1: 0, p2: 3, s1: '', s2: '' },
-    { id: prefix + '2', turn: 'T1', p1: 1, p2: 2, s1: '', s2: '' },
-    { id: prefix + '3', turn: 'T2', p1: 0, p2: 2, s1: '', s2: '' },
-    { id: prefix + '4', turn: 'T2', p1: 1, p2: 3, s1: '', s2: '' },
-    { id: prefix + '5', turn: 'T3', p1: 0, p2: 1, s1: '', s2: '' },
-    { id: prefix + '6', turn: 'T3', p1: 2, p2: 3, s1: '', s2: '' }
-  ];
-}
-
-function makeMatches3(prefix) {
-  return [
-    { id: prefix + '1', turn: 'T1', p1: 0, p2: 1, s1: '', s2: '' },
-    { id: prefix + '2', turn: 'T2', p1: 1, p2: 2, s1: '', s2: '' },
-    { id: prefix + '3', turn: 'T3', p1: 0, p2: 2, s1: '', s2: '' }
-  ];
-}
-
-const defaultState = {
-  meta: { revision: 0, updatedAt: null, updatedBy: null },
-  format: '1d3c',
-  groups: {
-    A: { name: 'Girone A', players: ['GIANNI G.', 'MONCADA V.', 'TROIA S.', 'FARACI R.'], matches: makeMatches4('A') },
-    B: { name: 'Girone B', players: ['CRUCITTI A.', 'MANIA G.', 'SPATOLA A.', 'MANFRE M.'], matches: makeMatches4('B') },
-    C: { name: 'Girone C', players: ['DI GREGORIO G.', 'BOVI C.', 'TROIA L.'], matches: makeMatches3('C') },
-    D: { name: 'Girone D', players: ['CULLEMI S.', 'MUSCO O.', 'GIANSIRACUSA D.'], matches: makeMatches3('D') },
-    E: { name: 'Girone E', players: ['RIDOLFO F.', 'BELLUOMO L.', 'ACCARDO A.'], matches: makeMatches3('E') },
-    F: { name: 'Girone F', players: ['DI PAOLA D.', 'PILADE R.', 'LIZZIO G.'], matches: makeMatches3('F') },
-    G: { name: 'Girone G', players: ['CORSO A.', 'LANZA M.', 'ATANASIO F.'], matches: makeMatches3('G') },
-    H: { name: 'Girone H', players: ['ARMENIA G.', 'CONFALONE F.', 'CORTESE S.'], matches: makeMatches3('H') }
-  },
-  ko: {
-    prelim: [
-      { id: 'P1', label: 'Prelim. 1 (Rank #16 vs #17)', t1: 'Rank #16', t2: 'Rank #17', s1: '', s2: '' },
-      { id: 'P2', label: 'Prelim. 2 (Rank #9 vs #24)', t1: 'Rank #9', t2: 'Rank #24', s1: '', s2: '' },
-      { id: 'P3', label: 'Prelim. 3 (Rank #12 vs #21)', t1: 'Rank #12', t2: 'Rank #21', s1: '', s2: '' },
-      { id: 'P4', label: 'Prelim. 4 (Rank #13 vs #20)', t1: 'Rank #13', t2: 'Rank #20', s1: '', s2: '' },
-      { id: 'P5', label: 'Prelim. 5 (Rank #14 vs #19)', t1: 'Rank #14', t2: 'Rank #19', s1: '', s2: '' },
-      { id: 'P6', label: 'Prelim. 6 (Rank #11 vs #22)', t1: 'Rank #11', t2: 'Rank #22', s1: '', s2: '' },
-      { id: 'P7', label: 'Prelim. 7 (Rank #10 vs #23)', t1: 'Rank #10', t2: 'Rank #23', s1: '', s2: '' },
-      { id: 'P8', label: 'Prelim. 8 (Rank #7 vs #26)', t1: 'Rank #7', t2: 'Rank #26', s1: '', s2: '' },
-      { id: 'P9', label: 'Prelim. 9 (Rank #8 vs #25)', t1: 'Rank #8', t2: 'Rank #25', s1: '', s2: '' },
-      { id: 'P10', label: 'Prelim. 10 (Rank #15 vs #18)', t1: 'Rank #15', t2: 'Rank #18', s1: '', s2: '' }
-    ],
-    r16: [
-      { id: 'O1', label: 'Ottavo 1 (TDS #1 vs P1)', t1: 'TDS #1 (Miglior 1°)', t2: 'Vinc. P1', s1: '', s2: '' },
-      { id: 'O2', label: 'Ottavo 2 (P2 vs P3)', t1: 'Vinc. P2', t2: 'Vinc. P3', s1: '', s2: '' },
-      { id: 'O3', label: 'Ottavo 3 (TDS #4 vs P4)', t1: 'TDS #4 (4° Migl. 1°)', t2: 'Vinc. P4', s1: '', s2: '' },
-      { id: 'O4', label: 'Ottavo 4 (TDS #5 vs P5)', t1: 'TDS #5 (5° Migl. 1°)', t2: 'Vinc. P5', s1: '', s2: '' },
-      { id: 'O5', label: 'Ottavo 5 (TDS #2 vs P6)', t1: 'TDS #2 (2° Migl. 1°)', t2: 'Vinc. P6', s1: '', s2: '' },
-      { id: 'O6', label: 'Ottavo 6 (TDS #3 vs P7)', t1: 'TDS #3 (3° Migl. 1°)', t2: 'Vinc. P7', s1: '', s2: '' },
-      { id: 'O7', label: 'Ottavo 7 (P8 vs P9)', t1: 'Vinc. P8', t2: 'Vinc. P9', s1: '', s2: '' },
-      { id: 'O8', label: 'Ottavo 8 (TDS #6 vs P10)', t1: 'TDS #6 (6° Migl. 1°)', t2: 'Vinc. P10', s1: '', s2: '' }
-    ],
-    qf: [
-      { id: 'Q1', label: 'Quarto 1', t1: 'Vinc. O1', t2: 'Vinc. O2', s1: '', s2: '' },
-      { id: 'Q2', label: 'Quarto 2', t1: 'Vinc. O3', t2: 'Vinc. O4', s1: '', s2: '' },
-      { id: 'Q3', label: 'Quarto 3', t1: 'Vinc. O5', t2: 'Vinc. O6', s1: '', s2: '' },
-      { id: 'Q4', label: 'Quarto 4', t1: 'Vinc. O7', t2: 'Vinc. O8', s1: '', s2: '' }
-    ],
-    sf: [
-      { id: 'S1', label: 'Semifinale 1', t1: 'Vinc. Q1', t2: 'Vinc. Q2', s1: '', s2: '' },
-      { id: 'S2', label: 'Semifinale 2', t1: 'Vinc. Q3', t2: 'Vinc. Q4', s1: '', s2: '' }
-    ],
-    finals: [
-      { id: 'F1', label: '🏆 Finale 1°/2° Posto', t1: 'Vinc. S1', t2: 'Vinc. S2', s1: '', s2: '' },
-      { id: 'F3', label: '🥉 Finale 3°/4° Posto', t1: 'Perd. S1', t2: 'Perd. S2', s1: '', s2: '' }
-    ]
-  }
-};
 
 /* ---------------------------------------------------------------------
    Utilità
@@ -113,6 +51,15 @@ function esc(s) {
   return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, c => (
     { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
   ));
+}
+
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
 }
 
 let state = null;
@@ -126,6 +73,171 @@ function touch() {
   if (typeof onStateChanged === 'function') onStateChanged();
 }
 
+function groupKeys() { return Object.keys(state.groups); }
+function groupLetter(i) { return String.fromCharCode(65 + i); }
+function totalPlayers() { return groupKeys().reduce((n, k) => n + state.groups[k].players.length, 0); }
+
+/* ---------------------------------------------------------------------
+   Generazione torneo: gironi e tabellone per N giocatori
+   --------------------------------------------------------------------- */
+// Gironi da 3-4 giocatori, il minor numero di gironi possibile
+function groupSizes(N) {
+  let G = Math.ceil(N / 4);
+  while (G > 1 && Math.floor(N / G) < 3) G--;
+  const base = Math.floor(N / G), rem = N % G;
+  return Array.from({ length: G }, (_, i) => (i < rem ? base + 1 : base));
+}
+
+// Distribuzione nei gironi: sorteggio casuale oppure "a serpentina" seguendo l'ordine dell'elenco (ranking)
+function distribute(names, sizes, seeded) {
+  const G = sizes.length;
+  const groups = sizes.map(() => []);
+  if (!seeded) {
+    const list = shuffle(names);
+    let p = 0;
+    sizes.forEach((s, i) => { groups[i] = list.slice(p, p + s); p += s; });
+    return groups;
+  }
+  let i = 0, dir = 1;
+  const step = () => {
+    i += dir;
+    if (i >= G) { dir = -1; i = G - 1; }
+    else if (i < 0) { dir = 1; i = 0; }
+  };
+  names.forEach(n => {
+    let guard = 0;
+    while (groups[i].length >= sizes[i] && guard++ < G * 2) step();
+    groups[i].push(n);
+    step();
+  });
+  return groups;
+}
+
+// Girone all'italiana (metodo del cerchio)
+function roundRobin(n, prefix) {
+  const ids = [...Array(n).keys()];
+  if (n % 2) ids.push(null);
+  const m = ids.length;
+  const out = [];
+  let arr = ids.slice();
+  let c = 0;
+  for (let r = 0; r < m - 1; r++) {
+    for (let i = 0; i < m / 2; i++) {
+      const a = arr[i], b = arr[m - 1 - i];
+      if (a !== null && b !== null) {
+        c++;
+        out.push({ id: prefix + c, turn: 'T' + (r + 1), p1: Math.min(a, b), p2: Math.max(a, b), s1: '', s2: '' });
+      }
+    }
+    arr = [arr[0], arr[m - 1], ...arr.slice(1, m - 1)];
+  }
+  return out;
+}
+
+// Ordine standard delle teste di serie in un tabellone da B posti (1 e 2 si incontrano solo in finale)
+function seedOrder(B) {
+  let o = [1];
+  while (o.length < B) {
+    const n = o.length * 2;
+    o = o.flatMap(s => [s, n + 1 - s]);
+  }
+  return o;
+}
+
+// Tabellone a eliminazione per N giocatori (segnaposto "Seed #k" finché non si genera dai gironi)
+function buildKO(N) {
+  let B = 2;
+  while (B < N) B *= 2;
+  const byes = B - N;
+  const order = seedOrder(B);
+  const rounds = [];
+  let size = B, r = 0;
+  while (size >= 2) {
+    const count = size / 2;
+    const first = r === 0;
+    const preliminary = first && byes > 0;
+    const title = preliminary ? 'Turno preliminare' : ROUND_NAMES[size];
+    const shortName = preliminary ? 'Prelim.' : ROUND_SHORT[size];
+    const matches = [];
+    for (let i = 0; i < count; i++) {
+      const m = {
+        id: 'r' + (r + 1) + '-' + (i + 1),
+        short: count === 1 ? shortName : shortName + ' ' + (i + 1),
+        label: '', t1: '', t2: '', s1: '', s2: ''
+      };
+      if (first) {
+        const a = order[2 * i], b = order[2 * i + 1];
+        m.seeds = [a, b];
+        if (b > N) { m.bye = true; m.t1 = 'Seed #' + a; m.t2 = 'BYE'; }
+        else { m.t1 = 'Seed #' + a; m.t2 = 'Seed #' + b; }
+      }
+      matches.push(m);
+    }
+    rounds.push({ key: 'r' + (r + 1), title, matches });
+    size /= 2;
+    r++;
+  }
+  const ko = { size: B, byes, rounds };
+  if (rounds.length >= 2) {
+    const sf = rounds[rounds.length - 2].matches;
+    ko.third = {
+      id: 'third', short: 'Finale 3°/4°', label: '🥉 Finale 3°/4° posto',
+      t1: 'Perd. ' + sf[0].short, t2: 'Perd. ' + sf[1].short, s1: '', s2: ''
+    };
+  }
+  rounds[rounds.length - 1].matches[0].label = '🏆 Finale 1°/2° posto';
+  applyKOLabels(ko);
+  return ko;
+}
+
+function applyKOLabels(ko) {
+  ko.rounds.forEach((r, ri) => {
+    r.matches.forEach(m => {
+      if (ri === ko.rounds.length - 1) return; // la finale ha già il suo titolo
+      m.label = m.short + (m.seeds ? ' (#' + m.seeds[0] + ' vs #' + m.seeds[1] + ')' : '');
+    });
+  });
+}
+
+function makeTournament(names, cfg, seeded) {
+  const sizes = groupSizes(names.length);
+  const parts = distribute(names, sizes, seeded);
+  const groups = {};
+  parts.forEach((pl, i) => {
+    const k = groupLetter(i);
+    groups[k] = { name: 'Girone ' + k, players: pl, matches: roundRobin(pl.length, k) };
+  });
+  return {
+    meta: { revision: 0, updatedAt: null, updatedBy: null },
+    config: Object.assign({}, DEFAULT_CONFIG, cfg || {}),
+    groups,
+    ko: buildKO(names.length)
+  };
+}
+
+const defaultState = makeTournament(DEFAULT_NAMES, DEFAULT_CONFIG, false);
+
+function isCurrentFormat(s) {
+  return !!(s && s.config && s.groups && s.ko && Array.isArray(s.ko.rounds));
+}
+
+function describeStructure(N) {
+  const sizes = groupSizes(N);
+  const count = {};
+  sizes.forEach(s => { count[s] = (count[s] || 0) + 1; });
+  const parts = Object.keys(count).sort((a, b) => b - a).map(s => count[s] + ' da ' + s);
+  let B = 2;
+  while (B < N) B *= 2;
+  const byes = B - N;
+  const groupMatches = sizes.reduce((n, s) => n + s * (s - 1) / 2, 0);
+  return { sizes, text: parts.join(', '), G: sizes.length, B, byes, played: B / 2 - byes, groupMatches };
+}
+
+function cfgText(cfg) {
+  return cfg.campi + (cfg.campi === 1 ? ' campo' : ' campi') + " · slot " + cfg.slotMin + "' · inizio " + cfg.start +
+    ' · ' + cfg.giorni + (cfg.giorni === 1 ? ' giorno' : ' giorni');
+}
+
 /* ---------------------------------------------------------------------
    Struttura pagina (generata via JS, uguale per pubblico e admin)
    --------------------------------------------------------------------- */
@@ -137,32 +249,34 @@ function renderShell() {
        <button class="btn-light" onclick="document.getElementById('importFile').click()">📂 Importa</button>
        <input type="file" id="importFile" accept=".json" style="display:none" onchange="importJSON(event)">
        <button class="btn-light" onclick="exportJSON()">⬇️ Esporta</button>
-       <button class="btn-danger" onclick="resetTournament()">🔄 Reset</button>
+       <button class="btn-danger" onclick="resetResults()">🧽 Azzera risultati</button>
        <button class="btn-light" onclick="adminLogout()">🚪 Esci</button>`
     : `<button class="btn-light" onclick="exportJSON()">💾 Esporta JSON</button>
        <button class="btn-light" onclick="window.print()">🖨️ Stampa</button>`;
 
   const tabs = [
-    ['groups', '🎾 1. Gironi A–H & Classifiche'],
-    ['schedule', '📅 2. Orari & Campi (30 partite)'],
-    ['bracket', '🏆 3. Preliminari (20) + Tabellone Finale (16)']
+    ['groups', '🎾 1. Gironi & Classifiche'],
+    ['schedule', '📅 2. Orari & Campi'],
+    ['bracket', '🏆 3. Tabellone a eliminazione']
   ];
-  if (IS_ADMIN) tabs.push(['log', '🧾 4. Storico modifiche']);
+  if (IS_ADMIN) { tabs.push(['log', '🧾 4. Storico modifiche']); tabs.push(['setup', '🆕 5. Nuovo torneo']); }
 
   const tabsHtml = tabs.map(([k, label], i) =>
-    `<div class="tab${i === 0 ? ' active' : ''}" onclick="switchTab('${k}', this)"><span>${label}</span></div>`
+    `<div class="tab${i === 0 ? ' active' : ''}" data-tab="${k}" onclick="switchTab('${k}', this)"><span>${label}</span></div>`
   ).join('');
 
-  const groupOptions = GROUP_KEYS.map(k =>
-    `<option value="${k}">Girone ${k} (${k <= 'B' ? 4 : 3} gioc.)</option>`).join('');
-
-  const formatControl = IS_ADMIN
-    ? `<select id="formatSelect" onchange="changeFormat()">
-         <option value="1d3c">Formato: 1 Giorno · 3 Campi (slot 25' · set ai 4 game)</option>
-         <option value="1d4c">Formato: 1 Giorno · 4 Campi (slot 25' · set ai 4 game)</option>
-         <option value="2d2c">Formato: 2 Giorni · 2 Campi (slot 30' · Sab/Dom)</option>
-       </select>`
-    : `<span class="rule-pill" id="formatLabel"></span>`;
+  const configControl = IS_ADMIN
+    ? `<div class="filters cfg-row">
+         <label>Campi <input type="number" id="cfgCampi" min="1" max="12" onchange="changeConfig()"></label>
+         <label>Slot (min) <input type="number" id="cfgSlot" min="5" max="180" onchange="changeConfig()"></label>
+         <label>Inizio <input type="time" id="cfgStart" onchange="changeConfig()"></label>
+         <label>Giorni
+           <select id="cfgGiorni" onchange="changeConfig()">
+             <option value="1">1</option><option value="2">2</option><option value="3">3</option>
+           </select>
+         </label>
+       </div>`
+    : `<div class="filters"><span class="rule-pill" id="formatLabel"></span></div>`;
 
   const statusBar = IS_ADMIN
     ? `<div class="admin-bar" id="adminBar"></div>`
@@ -176,12 +290,37 @@ function renderShell() {
              <option value="ALL">Tutti i tipi</option>
              <option value="risultato">Risultati</option>
              <option value="nome">Nomi giocatori</option>
-             <option value="formato">Formato orari</option>
-             <option value="azione">Azioni (rimescola, reset…)</option>
+             <option value="formato">Calendario</option>
+             <option value="azione">Azioni (nuovo torneo, rimescola…)</option>
            </select>
            <button class="btn-clay" onclick="renderLog()">🔄 Ricarica storico</button>
          </div>
          <div id="logContainer"></div>
+       </div>
+       <div id="sec-setup" class="section">
+         <div class="card setup-card">
+           <h2><span class="card-title-left"><span>🆕 Nuovo torneo</span></span></h2>
+           <p class="hint">Sostituisce gironi, risultati e tabellone attuali. Le modifiche diventano pubbliche solo dopo aver premuto <strong>Salva</strong>.</p>
+           <label class="lbl" for="setupNames">Elenco giocatori (uno per riga)</label>
+           <textarea id="setupNames" rows="12" placeholder="ROSSI M.&#10;BIANCHI L.&#10;…" oninput="updateSetupPreview()"></textarea>
+           <div class="setup-row">
+             <button class="btn-clay" onclick="document.getElementById('setupExcel').click()">📊 Carica da Excel / CSV</button>
+             <input type="file" id="setupExcel" accept=".xlsx,.xls,.csv" style="display:none" onchange="loadExcelNames(event)">
+           </div>
+           <label class="setup-chk"><input type="checkbox" id="setupSeeded" onchange="updateSetupPreview()">
+             <span>Usa l'ordine dell'elenco come ranking iniziale: i giocatori sono distribuiti nei gironi dalle teste di serie in giù. Se non selezionato, sorteggio casuale.</span></label>
+           <label class="lbl">Calendario partite dei gironi</label>
+           <div class="setup-grid cfg-row">
+             <label>Campi <input type="number" id="setupCampi" min="1" max="12" value="3" oninput="updateSetupPreview()"></label>
+             <label>Slot (min) <input type="number" id="setupSlot" min="5" max="180" value="25" oninput="updateSetupPreview()"></label>
+             <label>Inizio <input type="time" id="setupStart" value="09:00" oninput="updateSetupPreview()"></label>
+             <label>Giorni <select id="setupGiorni" onchange="updateSetupPreview()"><option value="1">1</option><option value="2">2</option><option value="3">3</option></select></label>
+           </div>
+           <div id="setupPreview" class="setup-preview"></div>
+           <div class="setup-row" style="margin-top:14px">
+             <button class="btn-clay" onclick="createTournament()">✅ Crea torneo</button>
+           </div>
+         </div>
        </div>`
     : '';
 
@@ -230,8 +369,8 @@ function renderShell() {
         </svg>
       </div>
       <div>
-        <h1>Torneo Tennis Singolo · 26 Giocatori (Tutti Qualificati)</h1>
-        <div class="header-subtitle">8 Gironi (A–H) al meglio dei 4 game → Turno Preliminare (20 gioc.) + 6 Teste di Serie agli Ottavi (16)</div>
+        <h1 id="headerTitle">Torneo Tennis Singolo</h1>
+        <div class="header-subtitle" id="headerSubtitle"></div>
       </div>
     </div>
     <div class="header-actions">${actions}</div>
@@ -241,19 +380,7 @@ function renderShell() {
 ${statusBar}
 
 <div class="rules-bar">
-  <div class="rules-inner">
-    <div class="rule-pill">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
-        <circle cx="12" cy="12" r="10" fill="#bef264" stroke="#3f6212" stroke-width="1.8"/>
-        <path d="M5.5 6.5 C10 10, 10 14, 5.5 17.5" stroke="#ffffff" stroke-width="1.8" fill="none"/>
-        <path d="M18.5 6.5 C14 10, 14 14, 18.5 17.5" stroke="#ffffff" stroke-width="1.8" fill="none"/>
-      </svg>
-      <span><strong>Formato Partite:</strong> Al meglio dei 4 game (4-0, 4-1, 4-2, 4-3 TB sul 3-3, o 5-3 / 5-4 TB sul 4-4)</span>
-    </div>
-    <div class="rule-pill">
-      <span><strong>Qualificazione a 26:</strong> I <strong>6 migliori 1°</strong> vanno diretti agli Ottavi; gli altri <strong>20 giocatori</strong> giocano i <strong>10 Preliminari</strong> per completare il tabellone a 16.</span>
-    </div>
-  </div>
+  <div class="rules-inner" id="rulesInner"></div>
 </div>
 
 <div class="tabs">${tabsHtml}</div>
@@ -272,36 +399,17 @@ ${statusBar}
         <line x1="33" y1="33" x2="77" y2="33" stroke="#ffffff" stroke-width="1.1"/>
         <circle cx="72" cy="24" r="4" fill="#bef264" stroke="#365314" stroke-width="1"/>
       </svg>
-      <div class="hero-strip-text">
-        <strong>Tutti i 26 giocatori accedono alla fase finale!</strong> I primi classificati di ogni girone vengono ordinati in una classifica generale (media punti/partita e diff. game):
-        <div class="legend-chips">
-          <span class="chip-direct">1° Posto (Top 6 → Ottavi di Finale diretti)</span>
-          <span class="chip-playin">2°, 3°, 4° + 2 migliori 1° → Turno Preliminare (10 incontri)</span>
-        </div>
-      </div>
+      <div class="hero-strip-text" id="groupsHeroText"></div>
     </div>
     <div class="grid-2" id="groupsContainer"></div>
   </div>
 
   <div id="sec-schedule" class="section">
+    ${configControl}
     <div class="filters">
-      ${formatControl}
-      <select id="groupFilter" onchange="renderSchedule()">
-        <option value="ALL">Tutti i gironi (A–H)</option>
-        ${groupOptions}
-      </select>
-      <select id="courtFilter" onchange="renderSchedule()">
-        <option value="ALL">Tutti i campi</option>
-        <option value="Campo 1">Campo 1</option>
-        <option value="Campo 2">Campo 2</option>
-        <option value="Campo 3">Campo 3</option>
-        <option value="Campo 4">Campo 4</option>
-      </select>
-      <select id="statusFilter" onchange="renderSchedule()">
-        <option value="ALL">Tutte le partite (30)</option>
-        <option value="TODO">Da giocare</option>
-        <option value="DONE">Completate</option>
-      </select>
+      <select id="groupFilter" onchange="renderSchedule()"></select>
+      <select id="courtFilter" onchange="renderSchedule()"></select>
+      <select id="statusFilter" onchange="renderSchedule()"></select>
     </div>
     <div id="scheduleContainer"></div>
   </div>
@@ -317,11 +425,7 @@ ${statusBar}
         <circle cx="50" cy="48" r="6.5" fill="#bef264" stroke="#3f6212" stroke-width="1.5"/>
         <path d="M45.5 44.5 C48.5 47, 48.5 49, 45.5 51.5" stroke="#ffffff" stroke-width="1.3" fill="none"/>
       </svg>
-      <div class="hero-strip-text">
-        <strong>Struttura Fase Finale a 26 Giocatori:</strong><br>
-        • <strong>Turno Preliminare (10 partite · 20 giocatori):</strong> dal 7° al 26° del ranking dei gironi si sfidano per conquistare gli ultimi 10 posti negli Ottavi.<br>
-        • <strong>Ottavi di Finale (8 partite · 16 giocatori):</strong> le <strong>6 Teste di Serie</strong> (migliori 6 primi dei gironi) attendono i 10 vincitori dei Preliminari.
-      </div>
+      <div class="hero-strip-text" id="bracketHeroText"></div>
       ${generateBtn}
     </div>
     <div id="championBanner" class="champion-banner">
@@ -343,6 +447,12 @@ function switchTab(tabName, el) {
   if (tabName === 'schedule') renderSchedule();
   if (tabName === 'bracket') renderBracket();
   if (tabName === 'log' && typeof renderLog === 'function') renderLog();
+  if (tabName === 'setup' && typeof updateSetupPreview === 'function') updateSetupPreview();
+}
+
+function gotoTab(name) {
+  const el = document.querySelector('.tab[data-tab="' + name + '"]');
+  if (el) switchTab(name, el);
 }
 
 function showToast(msg, isError) {
@@ -359,9 +469,9 @@ function showToast(msg, isError) {
    Avvio / caricamento dati
    --------------------------------------------------------------------- */
 function startApp(s) {
-  if (!s || !s.groups || !s.ko) throw new Error('Formato dati non valido');
-  if (!FORMAT_LABELS[s.format]) s.format = '1d3c';
+  if (!isCurrentFormat(s)) throw new Error('Formato dati non valido');
   if (!s.meta) s.meta = { revision: 0, updatedAt: null, updatedBy: null };
+  s.config = Object.assign({}, DEFAULT_CONFIG, s.config);
   state = s;
   if (!shellReady) { renderShell(); shellReady = true; }
   renderAll();
@@ -374,7 +484,37 @@ function renderAll() {
   updateMeta();
 }
 
+function renderTexts() {
+  const N = totalPlayers();
+  const d = describeStructure(N);
+  const ko = state.ko;
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+
+  set('headerTitle', 'Torneo Tennis Singolo · ' + N + ' Giocatori (Tutti Qualificati)');
+  set('headerSubtitle', groupKeys().length + ' gironi (set al meglio dei 4 game) → tabellone a eliminazione diretta da ' +
+    ko.size + ' (set al meglio dei 6 game, tie break sul 6 pari)');
+
+  set('rulesInner', `
+    <div class="rule-pill"><span><strong>Gironi:</strong> set al meglio dei 4 game (4-0, 4-1, 4-2, 4-3 con TB sul 3-3, 5-3, 5-4 con TB sul 4-4)</span></div>
+    <div class="rule-pill"><span><strong>Tabellone:</strong> set al meglio dei 6 game con tie break sul 6 pari (6-0 … 6-4, 7-5, 7-6)</span></div>
+    <div class="rule-pill"><span><strong>${N} giocatori:</strong> ${groupKeys().length} gironi · tabellone da ${ko.size}${ko.byes ? ' con ' + ko.byes + ' bye' : ''}</span></div>`);
+
+  const chips = ko.byes > 0
+    ? `<span class="chip-direct">Teste di serie #1–#${ko.byes}: bye, entrano al secondo turno</span>
+       <span class="chip-playin">Seed #${ko.byes + 1}–#${N}: turno preliminare (${d.played} partite)</span>`
+    : `<span class="chip-direct">Tabellone completo: nessun bye</span>`;
+  set('groupsHeroText', `<strong>Tutti i ${N} giocatori accedono al tabellone finale!</strong> Dopo i gironi, la classifica generale (media punti per partita e differenza game) assegna le teste di serie.
+    <div class="legend-chips">${chips}</div>`);
+
+  set('bracketHeroText', `<strong>Tabellone a eliminazione diretta (${N} giocatori, da ${ko.size}):</strong><br>` +
+    (ko.byes > 0
+      ? `• <strong>Turno preliminare (${d.played} partite):</strong> i giocatori dal seed #${ko.byes + 1} al #${N} si sfidano.<br>• Le <strong>prime ${ko.byes} teste di serie</strong> hanno il bye e aspettano i vincitori.`
+      : `• Tutti i ${N} giocatori partono dal primo turno, senza bye.`) +
+    `<br>• Set al meglio dei 6 game, tie break sul 6 pari.`);
+}
+
 function updateMeta() {
+  renderTexts();
   const el = document.getElementById('lastUpdate');
   if (el) {
     el.textContent = state.meta && state.meta.updatedAt
@@ -382,9 +522,7 @@ function updateMeta() {
       : 'Dati iniziali (nessun risultato ancora pubblicato)';
   }
   const fl = document.getElementById('formatLabel');
-  if (fl) fl.textContent = 'Formato: ' + FORMAT_LABELS[state.format];
-  const fs = document.getElementById('formatSelect');
-  if (fs) fs.value = state.format;
+  if (fl) fl.textContent = 'Calendario: ' + cfgText(state.config);
 }
 
 // Pagina pubblica: legge data/torneo.json e si aggiorna da sola
@@ -396,6 +534,7 @@ async function loadPublic() {
     if (r.status === 404) data = clone(defaultState);
     else if (!r.ok) throw new Error('HTTP ' + r.status);
     else data = await r.json();
+    if (!isCurrentFormat(data)) data = clone(defaultState);
     const raw = JSON.stringify(data);
     if (raw === lastRaw) return;
     lastRaw = raw;
@@ -414,8 +553,9 @@ async function loadPublic() {
 }
 
 /* ---------------------------------------------------------------------
-   Regole torneo
+   Regole punteggio
    --------------------------------------------------------------------- */
+// Gironi: set al meglio dei 4 game
 function isValidFourGameSet(s1, s2) {
   if (isNaN(s1) || isNaN(s2)) return false;
   if (s1 < 0 || s2 < 0 || s1 > 5 || s2 > 5) return false;
@@ -423,6 +563,17 @@ function isValidFourGameSet(s1, s2) {
   const hi = Math.max(s1, s2), lo = Math.min(s1, s2);
   if (hi === 4 && lo <= 3) return true;
   if (hi === 5 && (lo === 3 || lo === 4)) return true;
+  return false;
+}
+
+// Tabellone: set al meglio dei 6 game, tie break sul 6 pari
+function isValidSixGameSet(s1, s2) {
+  if (isNaN(s1) || isNaN(s2)) return false;
+  if (s1 < 0 || s2 < 0 || s1 > 7 || s2 > 7) return false;
+  if (s1 === s2) return false;
+  const hi = Math.max(s1, s2), lo = Math.min(s1, s2);
+  if (hi === 6 && lo <= 4) return true;
+  if (hi === 7 && (lo === 5 || lo === 6)) return true;
   return false;
 }
 
@@ -470,15 +621,16 @@ function computeStandings(groupKey) {
   return stats;
 }
 
-// Classifica generale dei 26: prima i 1° di girone, poi i 2°, i 3° e i 4°,
-// normalizzando per partite giocate (gironi da 4 e da 3 a confronto)
+// Classifica generale di tutti i giocatori: prima i 1° di girone, poi i 2°, i 3°, ...
+// normalizzando per partite giocate (gironi da 3 e da 4 a confronto)
 function getOverallRankedPlayers() {
-  const allByPos = [[], [], [], []];
-  GROUP_KEYS.forEach(k => {
-    const st = computeStandings(k);
-    st.forEach((player, pos) => {
+  const keys = groupKeys();
+  const maxSize = Math.max.apply(null, keys.map(k => state.groups[k].players.length));
+  const buckets = Array.from({ length: maxSize }, () => []);
+  keys.forEach(k => {
+    computeStandings(k).forEach((player, pos) => {
       const denom = player.played > 0 ? player.played : 1;
-      allByPos[pos].push({
+      buckets[pos].push({
         ...player,
         pos: pos + 1,
         ppg: player.pts / denom,
@@ -488,7 +640,7 @@ function getOverallRankedPlayers() {
     });
   });
 
-  allByPos.forEach(bucket => {
+  buckets.forEach(bucket => {
     bucket.sort((a, b) => {
       if (Math.abs(b.ppg - a.ppg) > 1e-6) return b.ppg - a.ppg;
       if (Math.abs(b.dpg - a.dpg) > 1e-6) return b.dpg - a.dpg;
@@ -497,15 +649,15 @@ function getOverallRankedPlayers() {
     });
   });
 
-  return [...allByPos[0], ...allByPos[1], ...allByPos[2], ...allByPos[3]];
+  return buckets.reduce((all, b) => all.concat(b), []);
 }
 
 /* ---------------------------------------------------------------------
    Componenti di input: modificabili (admin) o solo testo (pubblico)
    --------------------------------------------------------------------- */
-function scoreBox(call, val, invalid) {
+function scoreBox(call, val, invalid, max) {
   if (IS_ADMIN) {
-    return `<input type="number" min="0" max="5" class="${invalid ? 'invalid-score' : ''}" value="${esc(val)}" placeholder="-" onchange="${call}">`;
+    return `<input type="number" min="0" max="${max || 5}" class="${invalid ? 'invalid-score' : ''}" value="${esc(val)}" placeholder="-" onchange="${call}">`;
   }
   return `<span class="score-ro${invalid ? ' invalid' : ''}">${val === '' ? '–' : esc(val)}</span>`;
 }
@@ -517,6 +669,14 @@ function nameCell(gKey, s) {
   return `<span class="pname">${esc(s.name)}</span>`;
 }
 
+function clampScore(val, max) {
+  if (val === '') return '';
+  let num = parseInt(val, 10);
+  if (isNaN(num) || num < 0) num = 0;
+  if (num > max) num = max;
+  return String(num);
+}
+
 /* ---------------------------------------------------------------------
    Gironi
    --------------------------------------------------------------------- */
@@ -524,26 +684,31 @@ function renderGroups() {
   const container = document.getElementById('groupsContainer');
   container.innerHTML = '';
 
-  const overall = getOverallRankedPlayers();
-  const top6Keys = new Set(overall.slice(0, 6).map(p => p.groupKey + '-' + p.idx));
+  const ranked = getOverallRankedPlayers();
+  const seedOf = {};
+  ranked.forEach((p, i) => { seedOf[p.groupKey + '-' + p.idx] = i + 1; });
+  const byes = state.ko.byes;
 
-  GROUP_KEYS.forEach(gKey => {
+  groupKeys().forEach(gKey => {
     const g = state.groups[gKey];
     const standings = computeStandings(gKey);
     const card = document.createElement('div');
     card.className = 'card';
 
     const standingsRows = standings.map((s, pos) => {
-      const isDirectR16 = top6Keys.has(gKey + '-' + s.idx);
+      const seed = seedOf[gKey + '-' + s.idx];
+      const hasBye = byes > 0 && seed <= byes;
+      const rowCls = hasBye ? 'row-direct' : (byes > 0 ? 'row-playin' : '');
+      const tag = '#' + seed + (byes > 0 ? (hasBye ? ' Bye' : ' Prel.') : '');
       return `
-      <tr class="${isDirectR16 ? 'row-direct' : 'row-playin'}">
-        <td class="num"><span class="badge-pos pos-${pos + 1}">${pos + 1}</span></td>
+      <tr class="${rowCls}">
+        <td class="num"><span class="badge-pos pos-${Math.min(pos + 1, 4)}">${pos + 1}</span></td>
         <td>${nameCell(gKey, s)}</td>
         <td class="num"><strong>${s.pts}</strong></td>
         <td class="num">${s.played}</td>
         <td class="num">${s.gf}-${s.ga}</td>
         <td class="num">${s.diff >= 0 ? '+' + s.diff : s.diff}</td>
-        <td><span class="status-tag ${isDirectR16 ? 'st-direct' : 'st-playin'}">${isDirectR16 ? 'Ottavi' : 'Prelim.'}</span></td>
+        <td><span class="status-tag ${hasBye ? 'st-direct' : 'st-playin'}">${tag}</span></td>
       </tr>`;
     }).join('');
 
@@ -561,9 +726,9 @@ function renderGroups() {
           <div class="${w2}">${esc(g.players[m.p2])}</div>
         </div>
         <div class="match-scores" title="Set ai 4 game (es. 4-2, 4-3, 5-3, 5-4)">
-          ${scoreBox(`updateGroupScore('${gKey}', ${mIdx}, 1, this.value)`, m.s1, !valid)}
+          ${scoreBox(`updateGroupScore('${gKey}', ${mIdx}, 1, this.value)`, m.s1, !valid, 5)}
           <span>-</span>
-          ${scoreBox(`updateGroupScore('${gKey}', ${mIdx}, 2, this.value)`, m.s2, !valid)}
+          ${scoreBox(`updateGroupScore('${gKey}', ${mIdx}, 2, this.value)`, m.s2, !valid, 5)}
         </div>
       </div>`;
     }).join('');
@@ -575,7 +740,7 @@ function renderGroups() {
       </h2>
       <table>
         <thead>
-          <tr><th class="num">#</th><th>Giocatore</th><th class="num">Pt</th><th class="num">G</th><th class="num">Game</th><th class="num">Diff</th><th>Fase</th></tr>
+          <tr><th class="num">#</th><th>Giocatore</th><th class="num">Pt</th><th class="num">G</th><th class="num">Game</th><th class="num">Diff</th><th>Seed</th></tr>
         </thead>
         <tbody>${standingsRows}</tbody>
       </table>
@@ -588,24 +753,16 @@ function renderGroups() {
 
 function updatePlayerName(gKey, idx, val) {
   if (!IS_ADMIN) return;
-  state.groups[gKey].players[idx] = val.trim() || `Giocatore ${gKey}${idx + 1}`;
+  state.groups[gKey].players[idx] = val.trim() || 'Giocatore ' + gKey + (idx + 1);
   touch();
   renderGroups();
   renderSchedule();
 }
 
-function clampScore(val) {
-  if (val === '') return '';
-  let num = parseInt(val, 10);
-  if (isNaN(num) || num < 0) num = 0;
-  if (num > 5) num = 5;
-  return String(num);
-}
-
 function updateGroupScore(gKey, mIdx, side, val) {
   if (!IS_ADMIN) return;
   const m = state.groups[gKey].matches[mIdx];
-  val = clampScore(val);
+  val = clampScore(val, 5);
   if (side === 1) m.s1 = val; else m.s2 = val;
   touch();
   renderGroups();
@@ -613,61 +770,91 @@ function updateGroupScore(gKey, mIdx, side, val) {
 }
 
 /* ---------------------------------------------------------------------
-   Orari e campi
+   Orari e campi (calcolati da config + gironi)
    --------------------------------------------------------------------- */
-const ORDERED_30_MATCHES = [
-  ['A', 0], ['A', 1], ['B', 0], ['B', 1], ['C', 0], ['D', 0], ['E', 0], ['F', 0], ['G', 0], ['H', 0],
-  ['A', 2], ['A', 3], ['B', 2], ['B', 3], ['C', 1], ['D', 1], ['E', 1], ['F', 1], ['G', 1], ['H', 1],
-  ['A', 4], ['A', 5], ['B', 4], ['B', 5], ['C', 2], ['D', 2], ['E', 2], ['F', 2], ['G', 2], ['H', 2]
-];
-
-function buildSchedules() {
-  const slots1d3c = ['09:00', '09:25', '09:50', '10:15', '10:40', '11:05', '11:30', '11:55', '12:20', '12:45'];
-  const s1d3c = ORDERED_30_MATCHES.map(([gKey, mIdx], i) =>
-    [slots1d3c[Math.floor(i / 3)], 'Campo ' + ((i % 3) + 1), gKey, mIdx]);
-
-  const slots1d4c = ['09:00', '09:25', '09:50', '10:15', '10:40', '11:05', '11:30', '11:55'];
-  const s1d4c = ORDERED_30_MATCHES.map(([gKey, mIdx], i) =>
-    [slots1d4c[Math.floor(i / 4)], 'Campo ' + ((i % 4) + 1), gKey, mIdx]);
-
-  const slots2d2c = [
-    'Sab 09:00', 'Sab 09:30', 'Sab 10:00', 'Sab 10:30', 'Sab 11:00',
-    'Sab 15:00', 'Sab 15:30', 'Sab 16:00', 'Sab 16:30', 'Sab 17:00',
-    'Dom 09:00', 'Dom 09:30', 'Dom 10:00', 'Dom 10:30', 'Dom 11:00'
-  ];
-  const s2d2c = ORDERED_30_MATCHES.map(([gKey, mIdx], i) =>
-    [slots2d2c[Math.floor(i / 2)], 'Campo ' + ((i % 2) + 1), gKey, mIdx]);
-
-  return { '1d3c': s1d3c, '1d4c': s1d4c, '2d2c': s2d2c };
+function timeStr(start, addMin) {
+  const [h, m] = String(start).split(':').map(x => parseInt(x, 10));
+  const tot = (isNaN(h) ? 9 : h) * 60 + (isNaN(m) ? 0 : m) + addMin;
+  const hh = Math.floor(tot / 60) % 24, mm = tot % 60;
+  return String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
 }
 
-const scheduleTemplates = buildSchedules();
+function buildSchedule() {
+  const cfg = state.config;
+  const keys = groupKeys();
+  const list = [];
+  keys.forEach((k, gi) => {
+    state.groups[k].matches.forEach((m, mi) => {
+      list.push({ k, mi, gi, turn: parseInt(String(m.turn).slice(1), 10) || 1 });
+    });
+  });
+  list.sort((a, b) => a.turn - b.turn || a.gi - b.gi || a.mi - b.mi);
+  const days = Math.max(1, parseInt(cfg.giorni, 10) || 1);
+  const campi = Math.max(1, parseInt(cfg.campi, 10) || 1);
+  const perDay = Math.ceil(list.length / days);
+  return list.map((it, i) => {
+    const day = Math.floor(i / perDay);
+    const j = i - day * perDay;
+    const slot = Math.floor(j / campi);
+    return {
+      time: (days > 1 ? 'Giorno ' + (day + 1) + ' · ' : '') + timeStr(cfg.start, slot * cfg.slotMin),
+      court: 'Campo ' + ((j % campi) + 1),
+      gKey: it.k,
+      mIdx: it.mi
+    };
+  });
+}
 
-function changeFormat() {
+function changeConfig() {
   if (!IS_ADMIN) return;
-  state.format = document.getElementById('formatSelect').value;
+  const campi = parseInt(document.getElementById('cfgCampi').value, 10);
+  const slotMin = parseInt(document.getElementById('cfgSlot').value, 10);
+  const start = document.getElementById('cfgStart').value;
+  const giorni = parseInt(document.getElementById('cfgGiorni').value, 10);
+  if (!(campi >= 1 && campi <= 12) || !(slotMin >= 5 && slotMin <= 180) || !/^\d{2}:\d{2}$/.test(start) || !(giorni >= 1 && giorni <= 3)) {
+    showToast('Valori del calendario non validi.', true);
+    renderSchedule();
+    return;
+  }
+  state.config = { campi, slotMin, start, giorni };
   touch();
   renderSchedule();
 }
 
+function fillSelect(id, opts) {
+  const s = document.getElementById(id);
+  if (!s) return;
+  const cur = s.value;
+  s.innerHTML = opts.map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
+  s.value = opts.some(o => o[0] === cur) ? cur : opts[0][0];
+}
+
 function renderSchedule() {
-  const fs = document.getElementById('formatSelect');
-  if (fs) fs.value = state.format;
+  const cfg = state.config;
+  const sched = buildSchedule();
+
+  fillSelect('groupFilter', [['ALL', 'Tutti i gironi']].concat(
+    groupKeys().map(k => [k, 'Girone ' + k + ' (' + state.groups[k].players.length + ' gioc.)'])));
+  fillSelect('courtFilter', [['ALL', 'Tutti i campi']].concat(
+    Array.from({ length: cfg.campi }, (_, i) => ['Campo ' + (i + 1), 'Campo ' + (i + 1)])));
+  fillSelect('statusFilter', [['ALL', 'Tutte le partite (' + sched.length + ')'], ['TODO', 'Da giocare'], ['DONE', 'Completate']]);
+
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  set('cfgCampi', cfg.campi); set('cfgSlot', cfg.slotMin); set('cfgStart', cfg.start); set('cfgGiorni', cfg.giorni);
   const fl = document.getElementById('formatLabel');
-  if (fl) fl.textContent = 'Formato: ' + FORMAT_LABELS[state.format];
+  if (fl) fl.textContent = 'Calendario: ' + cfgText(cfg);
 
   const groupF = document.getElementById('groupFilter').value;
   const courtF = document.getElementById('courtFilter').value;
   const statusF = document.getElementById('statusFilter').value;
-  const list = scheduleTemplates[state.format] || scheduleTemplates['1d3c'];
   const container = document.getElementById('scheduleContainer');
   container.innerHTML = '';
 
-  list.forEach(([time, court, gKey, mIdx]) => {
-    if (groupF !== 'ALL' && gKey !== groupF) return;
-    if (courtF !== 'ALL' && court !== courtF) return;
-    const g = state.groups[gKey];
-    const m = g.matches[mIdx];
+  sched.forEach(it => {
+    if (groupF !== 'ALL' && it.gKey !== groupF) return;
+    if (courtF !== 'ALL' && it.court !== courtF) return;
+    const g = state.groups[it.gKey];
+    const m = g.matches[it.mIdx];
     const isDone = m.s1 !== '' && m.s2 !== '';
     if (statusF === 'TODO' && isDone) return;
     if (statusF === 'DONE' && !isDone) return;
@@ -676,13 +863,13 @@ function renderSchedule() {
     div.className = 'sched-card' + (isDone ? ' done' : '');
     div.innerHTML = `
       <div>
-        <div class="sched-meta">🕒 ${esc(time)} · 🏟️ ${esc(court)} · Girone ${gKey} (${esc(m.turn)})</div>
+        <div class="sched-meta">🕒 ${esc(it.time)} · 🏟️ ${esc(it.court)} · Girone ${esc(it.gKey)} (${esc(m.turn)})</div>
         <div style="font-weight:700; margin-top:4px;">${esc(g.players[m.p1])} <span style="color:var(--muted)">vs</span> ${esc(g.players[m.p2])}</div>
       </div>
       <div class="match-scores">
-        ${scoreBox(`updateGroupScore('${gKey}', ${mIdx}, 1, this.value)`, m.s1, false)}
+        ${scoreBox(`updateGroupScore('${it.gKey}', ${it.mIdx}, 1, this.value)`, m.s1, false, 5)}
         <span>-</span>
-        ${scoreBox(`updateGroupScore('${gKey}', ${mIdx}, 2, this.value)`, m.s2, false)}
+        ${scoreBox(`updateGroupScore('${it.gKey}', ${it.mIdx}, 2, this.value)`, m.s2, false, 5)}
       </div>
     `;
     container.appendChild(div);
@@ -690,33 +877,59 @@ function renderSchedule() {
 }
 
 /* ---------------------------------------------------------------------
-   Tabellone (preliminari + eliminazione diretta)
+   Tabellone a eliminazione diretta
    --------------------------------------------------------------------- */
-function formatSeededName(p, rankNum) {
-  return `#${rankNum} ${p.name} (${p.pos}°${p.groupKey})`;
+function seedLabel(p, rankNum) {
+  return '#' + rankNum + ' ' + p.name + ' (' + p.pos + '°' + p.groupKey + ')';
+}
+
+function koHasScores() {
+  const ko = state.ko;
+  const all = [];
+  ko.rounds.forEach(r => r.matches.forEach(m => { if (!m.bye) all.push(m); }));
+  if (ko.third) all.push(ko.third);
+  return all.some(m => m.s1 !== '' || m.s2 !== '');
 }
 
 function generateBracketFromGroups() {
   if (!IS_ADMIN) return;
-  const ranked = getOverallRankedPlayers(); // 26 giocatori dal #1 al #26
+  if (koHasScores() && !confirm('Rigenerando il tabellone i risultati già inseriti nel tabellone verranno azzeriti. Continuare?')) return;
 
-  const prelimPairs = [
-    [15, 16], [8, 23], [11, 20], [12, 19], [13, 18],
-    [10, 21], [9, 22], [6, 25], [7, 24], [14, 17]
-  ];
+  const ranked = getOverallRankedPlayers(); // seed #1 ... #N
+  const N = ranked.length;
+  const ko = state.ko;
+  const r1 = ko.rounds[0].matches;
 
-  prelimPairs.forEach(([idxA, idxB], pIdx) => {
-    state.ko.prelim[pIdx].label = `Prelim. ${pIdx + 1} (#${idxA + 1} vs #${idxB + 1})`;
-    state.ko.prelim[pIdx].t1 = formatSeededName(ranked[idxA], idxA + 1);
-    state.ko.prelim[pIdx].t2 = formatSeededName(ranked[idxB], idxB + 1);
+  // reset di tutti i risultati del tabellone
+  ko.rounds.forEach(r => r.matches.forEach(m => { m.s1 = ''; m.s2 = ''; }));
+  if (ko.third) { ko.third.s1 = ''; ko.third.s2 = ''; }
+
+  // posizioni standard, poi si evitano (se possibile) rivincite dello stesso girone al primo turno
+  const order = seedOrder(ko.size);
+  r1.forEach((m, i) => { m.seeds = [order[2 * i], order[2 * i + 1]]; });
+  const same = (a, b) => ranked[a - 1].groupKey === ranked[b - 1].groupKey;
+  for (let pass = 0; pass < 3; pass++) {
+    r1.forEach((m, i) => {
+      if (m.bye || !same(m.seeds[0], m.seeds[1])) return;
+      for (let d = 1; d < r1.length; d++) {
+        for (const j of [i + d, i - d]) {
+          const o = r1[j];
+          if (!o || o.bye) continue;
+          if (!same(m.seeds[0], o.seeds[1]) && !same(o.seeds[0], m.seeds[1])) {
+            const tmp = m.seeds[1]; m.seeds[1] = o.seeds[1]; o.seeds[1] = tmp;
+            return;
+          }
+        }
+      }
+    });
+  }
+
+  r1.forEach(m => {
+    const a = m.seeds[0], b = m.seeds[1];
+    m.t1 = seedLabel(ranked[a - 1], a);
+    m.t2 = b > N ? 'BYE' : seedLabel(ranked[b - 1], b);
   });
-
-  state.ko.r16[0].t1 = `TDS #1 ${ranked[0].name} (1°${ranked[0].groupKey})`;
-  state.ko.r16[2].t1 = `TDS #4 ${ranked[3].name} (1°${ranked[3].groupKey})`;
-  state.ko.r16[3].t1 = `TDS #5 ${ranked[4].name} (1°${ranked[4].groupKey})`;
-  state.ko.r16[4].t1 = `TDS #2 ${ranked[1].name} (1°${ranked[1].groupKey})`;
-  state.ko.r16[5].t1 = `TDS #3 ${ranked[2].name} (1°${ranked[2].groupKey})`;
-  state.ko.r16[7].t1 = `TDS #6 ${ranked[5].name} (1°${ranked[5].groupKey})`;
+  applyKOLabels(ko);
 
   logAction('Tabellone rigenerato dai gironi');
   propagateKO();
@@ -725,6 +938,7 @@ function generateBracketFromGroups() {
 }
 
 function getMatchWinnerLoser(m) {
+  if (m.bye) return { winner: m.t1, loser: m.t2 };
   if (m.s1 === '' || m.s2 === '' || isNaN(m.s1) || isNaN(m.s2)) return { winner: null, loser: null };
   const s1 = parseInt(m.s1, 10), s2 = parseInt(m.s2, 10);
   if (s1 === s2) return { winner: null, loser: null };
@@ -732,42 +946,23 @@ function getMatchWinnerLoser(m) {
 }
 
 function propagateKO() {
-  const pr = state.ko.prelim.map(getMatchWinnerLoser);
+  const rounds = state.ko.rounds;
+  for (let r = 1; r < rounds.length; r++) {
+    const prev = rounds[r - 1].matches;
+    rounds[r].matches.forEach((m, i) => {
+      const a = prev[2 * i], b = prev[2 * i + 1];
+      m.t1 = getMatchWinnerLoser(a).winner || 'Vinc. ' + a.short;
+      m.t2 = getMatchWinnerLoser(b).winner || 'Vinc. ' + b.short;
+    });
+  }
+  if (state.ko.third) {
+    const sf = rounds[rounds.length - 2].matches;
+    state.ko.third.t1 = getMatchWinnerLoser(sf[0]).loser || 'Perd. ' + sf[0].short;
+    state.ko.third.t2 = getMatchWinnerLoser(sf[1]).loser || 'Perd. ' + sf[1].short;
+  }
 
-  state.ko.r16[0].t2 = pr[0].winner || 'Vinc. P1';
-  state.ko.r16[1].t1 = pr[1].winner || 'Vinc. P2';
-  state.ko.r16[1].t2 = pr[2].winner || 'Vinc. P3';
-  state.ko.r16[2].t2 = pr[3].winner || 'Vinc. P4';
-  state.ko.r16[3].t2 = pr[4].winner || 'Vinc. P5';
-  state.ko.r16[4].t2 = pr[5].winner || 'Vinc. P6';
-  state.ko.r16[5].t2 = pr[6].winner || 'Vinc. P7';
-  state.ko.r16[6].t1 = pr[7].winner || 'Vinc. P8';
-  state.ko.r16[6].t2 = pr[8].winner || 'Vinc. P9';
-  state.ko.r16[7].t2 = pr[9].winner || 'Vinc. P10';
-
-  const r16 = state.ko.r16.map(getMatchWinnerLoser);
-  state.ko.qf[0].t1 = r16[0].winner || 'Vinc. O1';
-  state.ko.qf[0].t2 = r16[1].winner || 'Vinc. O2';
-  state.ko.qf[1].t1 = r16[2].winner || 'Vinc. O3';
-  state.ko.qf[1].t2 = r16[3].winner || 'Vinc. O4';
-  state.ko.qf[2].t1 = r16[4].winner || 'Vinc. O5';
-  state.ko.qf[2].t2 = r16[5].winner || 'Vinc. O6';
-  state.ko.qf[3].t1 = r16[6].winner || 'Vinc. O7';
-  state.ko.qf[3].t2 = r16[7].winner || 'Vinc. O8';
-
-  const qf = state.ko.qf.map(getMatchWinnerLoser);
-  state.ko.sf[0].t1 = qf[0].winner || 'Vinc. Q1';
-  state.ko.sf[0].t2 = qf[1].winner || 'Vinc. Q2';
-  state.ko.sf[1].t1 = qf[2].winner || 'Vinc. Q3';
-  state.ko.sf[1].t2 = qf[3].winner || 'Vinc. Q4';
-
-  const sf = state.ko.sf.map(getMatchWinnerLoser);
-  state.ko.finals[0].t1 = sf[0].winner || 'Vinc. S1';
-  state.ko.finals[0].t2 = sf[1].winner || 'Vinc. S2';
-  state.ko.finals[1].t1 = sf[0].loser || 'Perd. S1';
-  state.ko.finals[1].t2 = sf[1].loser || 'Perd. S2';
-
-  const finalRes = getMatchWinnerLoser(state.ko.finals[0]);
+  const final = rounds[rounds.length - 1].matches[0];
+  const finalRes = getMatchWinnerLoser(final);
   const banner = document.getElementById('championBanner');
   const nameEl = document.getElementById('championName');
   if (banner && nameEl) {
@@ -780,50 +975,56 @@ function propagateKO() {
   }
 }
 
-function updateKOScore(roundKey, idx, side, val) {
+function updateKOScore(ri, idx, side, val) {
   if (!IS_ADMIN) return;
-  const m = state.ko[roundKey][idx];
-  val = clampScore(val);
+  const m = ri === 'third' ? state.ko.third : state.ko.rounds[ri].matches[idx];
+  val = clampScore(val, 7);
   if (side === 1) m.s1 = val; else m.s2 = val;
   propagateKO();
   touch();
   renderBracket();
 }
 
+function koCardHtml(m, ri, idx) {
+  const res = getMatchWinnerLoser(m);
+  const hasBoth = m.s1 !== '' && m.s2 !== '';
+  const valid = !hasBoth || isValidSixGameSet(parseInt(m.s1, 10), parseInt(m.s2, 10));
+  const ref = ri === 'third' ? "'third'" : ri;
+  return `
+    <div class="ko-match">
+      <div class="ko-header"><span>${esc(m.label || m.short)}</span><span>6 game · TB 6-6</span></div>
+      <div class="ko-team ${res.winner && res.winner === m.t1 ? 'winner' : ''}">
+        <span>${esc(m.t1)}</span>
+        ${scoreBox(`updateKOScore(${ref}, ${idx}, 1, this.value)`, m.s1, !valid, 7)}
+      </div>
+      <div class="ko-team ${res.winner && res.winner === m.t2 ? 'winner' : ''}">
+        <span>${esc(m.t2)}</span>
+        ${scoreBox(`updateKOScore(${ref}, ${idx}, 2, this.value)`, m.s2, !valid, 7)}
+      </div>
+    </div>`;
+}
+
 function renderBracket() {
   propagateKO();
+  const ko = state.ko;
   const container = document.getElementById('bracketContainer');
+  const n = ko.rounds.length;
+  container.style.minWidth = (n * 275) + 'px';
+  container.style.gridTemplateColumns = 'repeat(' + n + ', minmax(255px, 1fr))';
   container.innerHTML = '';
 
-  const rounds = [
-    { key: 'prelim', title: '1. Preliminari (20 Gioc.)', isPrelim: true },
-    { key: 'r16', title: '2. Ottavi di Finale (16)', isPrelim: false },
-    { key: 'qf', title: '3. Quarti di Finale (8)', isPrelim: false },
-    { key: 'sf', title: '4. Semifinali (4)', isPrelim: false },
-    { key: 'finals', title: '5. Finali', isPrelim: false }
-  ];
-
-  rounds.forEach(r => {
+  ko.rounds.forEach((r, ri) => {
+    const isPrelim = ri === 0 && ko.byes > 0;
     const col = document.createElement('div');
-    col.className = 'round-col' + (r.isPrelim ? ' prelim-col' : '');
-    col.innerHTML = `<h3 class="round-title"><span>${r.title}</span><span>🎾</span></h3>`;
-    state.ko[r.key].forEach((m, idx) => {
-      const res = getMatchWinnerLoser(m);
-      const card = document.createElement('div');
-      card.className = 'ko-match';
-      card.innerHTML = `
-        <div class="ko-header"><span>${esc(m.label)}</span><span>4 game</span></div>
-        <div class="ko-team ${res.winner === m.t1 ? 'winner' : ''}">
-          <span>${esc(m.t1)}</span>
-          ${scoreBox(`updateKOScore('${r.key}', ${idx}, 1, this.value)`, m.s1, false)}
-        </div>
-        <div class="ko-team ${res.winner === m.t2 ? 'winner' : ''}">
-          <span>${esc(m.t2)}</span>
-          ${scoreBox(`updateKOScore('${r.key}', ${idx}, 2, this.value)`, m.s2, false)}
-        </div>
-      `;
-      col.appendChild(card);
+    col.className = 'round-col' + (isPrelim ? ' prelim-col' : '');
+    const visible = r.matches.filter(m => !m.bye).length;
+    let html = `<h3 class="round-title"><span>${ri + 1}. ${esc(r.title)} (${visible})</span><span>🎾</span></h3>`;
+    r.matches.forEach((m, idx) => {
+      if (m.bye) return;
+      html += koCardHtml(m, ri, idx);
     });
+    if (ri === n - 1 && ko.third) html += koCardHtml(ko.third, 'third', 0);
+    col.innerHTML = html;
     container.appendChild(col);
   });
 }
@@ -847,54 +1048,47 @@ function importJSON(event) {
   reader.onload = e => {
     try {
       const data = JSON.parse(e.target.result);
-      if (!data.groups || !data.ko) throw new Error('struttura non valida');
+      if (!isCurrentFormat(data)) throw new Error('struttura non valida');
       data.meta = state.meta;
-      if (!FORMAT_LABELS[data.format]) data.format = '1d3c';
+      data.config = Object.assign({}, DEFAULT_CONFIG, data.config);
       state = data;
       logAction('Importazione da file JSON');
+      if (typeof rebaseSnapshot === 'function') rebaseSnapshot();
       touch();
       renderAll();
       showToast('Dati importati. Premi Salva per pubblicarli.');
     } catch (err) {
-      alert('File JSON non valido.');
+      alert('File JSON non valido o in un formato non compatibile.');
     }
     event.target.value = '';
   };
   reader.readAsText(file);
 }
 
+function clearAllResults() {
+  groupKeys().forEach(k => state.groups[k].matches.forEach(m => { m.s1 = ''; m.s2 = ''; }));
+  state.ko = buildKO(totalPlayers());
+}
+
 function reshufflePlayers() {
   if (!IS_ADMIN) return;
-  if (!confirm('Vuoi rimescolare casualmente tutti i 26 giocatori negli 8 gironi? (Eventuali risultati dei gironi verranno azzerati)')) return;
-  const pool = [...ALL_26_PLAYERS];
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  state.groups.A.players = pool.slice(0, 4);
-  state.groups.B.players = pool.slice(4, 8);
-  state.groups.C.players = pool.slice(8, 11);
-  state.groups.D.players = pool.slice(11, 14);
-  state.groups.E.players = pool.slice(14, 17);
-  state.groups.F.players = pool.slice(17, 20);
-  state.groups.G.players = pool.slice(20, 23);
-  state.groups.H.players = pool.slice(23, 26);
-
-  GROUP_KEYS.forEach(k => {
-    state.groups[k].matches.forEach(m => { m.s1 = ''; m.s2 = ''; });
-  });
-  logAction('Giocatori rimescolati nei gironi (risultati dei gironi azzerati)');
+  if (!confirm('Vuoi rimescolare casualmente tutti i giocatori nei gironi? Risultati dei gironi e del tabellone verranno azzerati.')) return;
+  const keys = groupKeys();
+  const sizes = keys.map(k => state.groups[k].players.length);
+  const pool = shuffle(keys.reduce((all, k) => all.concat(state.groups[k].players), []));
+  let p = 0;
+  keys.forEach((k, i) => { state.groups[k].players = pool.slice(p, p + sizes[i]); p += sizes[i]; });
+  clearAllResults();
+  logAction('Giocatori rimescolati nei gironi (risultati azzerati)');
   touch();
   renderAll();
 }
 
-function resetTournament() {
+function resetResults() {
   if (!IS_ADMIN) return;
-  if (!confirm('Vuoi davvero azzerare tutti i risultati e ripristinare il sorteggio iniziale?')) return;
-  const meta = state.meta;
-  state = clone(defaultState);
-  state.meta = meta;
-  logAction('Reset del torneo ai dati iniziali');
+  if (!confirm('Vuoi azzerare tutti i risultati (gironi e tabellone) mantenendo giocatori e gironi?')) return;
+  clearAllResults();
+  logAction('Risultati azzerati (gironi e tabellone)');
   touch();
   renderAll();
 }
